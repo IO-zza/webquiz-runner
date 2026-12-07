@@ -4,10 +4,9 @@ runs/
 *.jsonl
 *.tmp
 
-# 二进制（第三方工具自行下载，不入库）
+# 二进制（不入库）
 *.exe
 *.zip
-EdgeGlow/
 
 # 依赖
 node_modules/
