@@ -19,9 +19,8 @@
 │ 问答助手    │◄────────────────►│  batch.ps1   │  选题 / 复核 / 台账 / 进度
 │ （扩展）    │                  └──────┬───────┘
 └────────────┘                         │
-                                ┌──────▼───────┐
-                                │  panel.ps1   │  图形面板 / hud.ps1 悬浮指示窗
-                                └──────────────┘
+
+
 ```
 
 ---
@@ -34,7 +33,7 @@
 - 同一题问两遍做交叉校验，冲突按你的策略处理
 - 多选逐项勾选，落答案后用代码级校验确认「选中的集合 == 目标集合」
 - 每题写台账（首次结果、二次结果、最终答案、置信度、耗时）
-- 图形面板：填表点开始，冲突题当场裁决
+- webquiz-runner skill：一次问清需求（目标页面 / 选题范围 / 复核与冲突策略 / 演练开关）后直接开跑
 - 角落悬浮指示窗 + 停止按钮 + 全局热键，随时中断（250ms 内）
 
 **不做**
@@ -106,21 +105,27 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 
 ---
 
-## 图形面板
+## 用 Skill 驱动（推荐）
+
+仓库自带一个 DSH skill：`webquiz-runner`。它**先收集需求、再开跑**，不填表、不开网页：
+
+1. 你说「帮我把这几个作业做了」；
+2. skill 一次问清四件事：目标页面（链接或标题，多个用「、」分隔）、选题范围、复核与冲突策略、演练开关；
+3. 收齐后逐页执行，跑完读台账汇报。
+
+skill 是版本化在仓库里的（`skill/SKILL.md`），本机 DSH 目录只是它的安装副本：
 
 ```powershell
-.\panel.ps1
+pwsh scripts\install-skill.ps1        # 同步到 %USERPROFILE%\.dsh\skills\webquiz-runner
 ```
 
-浏览器会自动打开 `http://127.0.0.1:8765/?t=<一次性token>`：
+命令行等价物（skill 内部就是调这些）：
 
-- 左侧填任务参数，点「开始」即可，**全程不用跟 AI 对话**
-- 冲突题会出现在「冲突队列」，左右对比两个候选答案，点「采用 X」立即落盘
-- 实时显示进度、当前题号、计时、每题耗时
-
-面板只在 `127.0.0.1` 监听，且必须带 token 才能调用接口（无 token 返回 403）。
-
----
+```powershell
+cd src
+.\batch.ps1 -TabMatch '作业作答' -Mode auto -Review on -OnUncertain safest
+.\batch.ps1 -TabMatch '整卷预览' -Mode list -Q 3,5,7 -DryRun
+```
 
 ## 命令参考
 
@@ -150,7 +155,7 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 | `-DryRun` | 只取答案不落选项，用于演练 |
 | `-IncludeAnswered` | 允许重做已答题 |
 | `-NoGuard` | 不启动悬浮指示窗 |
-| `-Job job.json` | 用作业描述文件驱动（面板就用的这个） |
+| `-Job job.json` | 用作业描述文件驱动 |
 
 退出码：`0` 正常 · `2` 等待裁决 · `3` 被停止。
 
@@ -212,7 +217,6 @@ $ADAPTER = @{
 | 找不到侧边栏输入框 | 点一下工具栏的扩展图标；或用 `quiz.ps1 sidebar` |
 | 答案为空 | 扩展开着但没响应；重跑一次或调大 `-TimeoutSec` |
 | 中文乱码 / 语法错误 | `.ps1` 必须是 **UTF-8 with BOM** |
-| 面板打不开 | 端口被占用会自动顺延，看控制台输出的实际地址 |
 | 考试页点了没反应 | 标记在 `rect.X+54`，点 `rect.X+8` 会落进左侧空白 |
 | 考试页全卷显示「已选」 | `Ctrl+A` 的蓝色高亮没清，复制后补 `{RIGHT}` |
 | 考试页选项读不出状态 | `IsSelected` 恒为 False，只能靠像素采样；见 [docs/exam-page.md](docs/exam-page.md) |
@@ -233,24 +237,6 @@ $ADAPTER = @{
 
 
 ---
-
-## DSH 客户端插件（可选）
-
-`dsh-plugin/` 把状态与开始/停止做成对话输入框上方的一条控制条：
-
-```
-● 运行中 12/27 · 第13题   · 1题待裁决        [开始] [停止]
-```
-
-它不直接碰浏览器，只调本地面板服务：
-
-```powershell
-cd src
-.\panel.ps1 -NoToken      # 插件模式下关掉 token 校验，仍只监听 127.0.0.1
-```
-
-安装方式与限制见 [docs/dsh-plugin.md](docs/dsh-plugin.md)。
-插件是 `link:` 依赖，仓库目录移动后需重新安装。
 
 ## License
 
