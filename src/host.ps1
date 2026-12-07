@@ -109,7 +109,15 @@ function Initialize-LivePage {
     }
     $handle = Get-BrowserHandle -Hwnd $Hwnd
     $root = Get-UiaRoot -Handle $handle
-    if ($TabMatch) { [void](Select-TargetTab -Root $root -Match $TabMatch) }
+    if ($TabMatch) {
+        $matched = Select-TargetTab -Root $root -Match $TabMatch
+        if (-not $matched) {
+            # 绝不「猜」当前页：指定了标签却没匹配上，就在错误的页面上乱点的风险太高
+            $curDoc = try { (Get-UiaDocument -Root $root).Current.Name } catch { '未知' }
+            throw ("找不到标题含 '$TabMatch' 的标签页（当前活动页：$curDoc）。请确认页面已打开，或换一个能唯一匹配的标题关键字。")
+        }
+        Write-Host ("[tab] 已锁定：{0}" -f $matched)
+    }
     $doc = Get-UiaDocument -Root $root
     $nodes = @(Get-UiaSnapshot -Document $doc)
     $page = Get-QuestionFromPage -Nodes $nodes
