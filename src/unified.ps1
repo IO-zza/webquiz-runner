@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     学习通统一答题驱动：同时支持「整卷预览」考试页 与「作业作答」作业页。
     - 自动识别页面类型：出现 RadioButton/CheckBox 控件 => 考试页（整卷预览）；否则 => 作业页（委托 xhs.ps1）
@@ -24,7 +24,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-if (-not $Xhs) { $Xhs = Join-Path $PSScriptRoot 'quiz.ps1'; if (-not (Test-Path $Xhs)) { $Xhs = Join-Path $PSScriptRoot 'xhs.ps1' } }
+if (-not $Xhs) { $Xhs = Join-Path $PSScriptRoot 'quiz.ps1' }
 try { $OutputEncoding = [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
 
 Add-Type -AssemblyName UIAutomationClient
@@ -47,6 +47,11 @@ public class W32 {
 }
 $AE = [System.Windows.Automation.AutomationElement]
 $CT = [System.Windows.Automation.ControlType]
+
+# 屏幕尺寸只算一次，替代写死的 2450x1470（E4：换台机器/改缩放就静默失效）
+Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+$script:ScreenW = [int][System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width
+$script:ScreenH = [int][System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Height
 
 # ---------- 窗口/文档 ----------
 function Get-Browser {
@@ -120,7 +125,7 @@ if ($pageKind -eq 'work') {
         'solve' {
             $args2 = @('run')
             if ($Only) { foreach ($q in ($Only -split '[,\s]+' | Where-Object { $_ })) { & pwsh @common 'run' '-Q' $q; "" } }
-            else { & pwsh (Join-Path $PSScriptRoot 'runner.ps1') -Mode auto -Review on -OnUncertain safest }
+            else { & pwsh (Join-Path $PSScriptRoot 'batch.ps1') -Mode auto -Review on -OnUncertain safest }
         }
     }
     return
@@ -157,8 +162,11 @@ function Settle($el, $ms = 340) {
 }
 function BlueRatio($r) {
     # 标记（圆形/方形）中心区域：rect.X+38 起 36x30 窗口；选中=实心填充(>=0.5)，未选=空心(<0.15)
+    # 越界必须显式报错：旧实现返回 -1，调用方 break 掉，于是「没点上」被伪装成「不需要点」
     $x = [int]$r.X + 38; $y = [int]($r.Y + $r.Height / 2) - 14
-    if ($x -lt 0 -or $y -lt 0 -or $x -gt 2450 -or $y -gt 1470) { return -1 }
+    if ($x -lt 0 -or $y -lt 0 -or ($x + 36) -gt $script:ScreenW -or ($y + 30) -gt $script:ScreenH) {
+        throw ("probe-out-of-screen: 采样窗口($x,$y) 超出屏幕 $($script:ScreenW)x$($script:ScreenH)；该选项需先 ScrollIntoView")
+    }
     $bmp = New-Object System.Drawing.Bitmap 36, 30
     $g = [System.Drawing.Graphics]::FromImage($bmp)
     $g.CopyFromScreen($x, $y, 0, 0, (New-Object System.Drawing.Size 36, 30))
@@ -171,9 +179,13 @@ function BlueRatio($r) {
 function Get-Selected($q) {
     $on = @()
     foreach ($o in $q.Group) {
-        
-        Settle $o.El 520
-        $b = BlueRatio ($o.El.Current.BoundingRectangle)
+        try {
+            Settle $o.El 520
+            $b = BlueRatio ($o.El.Current.BoundingRectangle)
+        } catch {
+            Write-Host ("[跳过] Q{0} 选项{1} 读状态失败：{2}" -f $q.No, (Opt-Letter $o.Name), $_.Exception.Message)
+            continue
+        }
         if ($b -gt 0.5) { $on += (Opt-Letter $o.Name) }
     }
     return (($on | Sort-Object) -join '')
@@ -184,10 +196,14 @@ function Set-Answer($q, [string]$want) {
         $lt = Opt-Letter $o.Name
         $need = $want.ToUpper().Contains($lt)
         for ($t = 0; $t -lt 3; $t++) {
-            Settle $o.El 520
-            $r = $o.El.Current.BoundingRectangle
-            $b = BlueRatio $r
-            if ($b -lt 0) { break }
+            try {
+                Settle $o.El 520
+                $r = $o.El.Current.BoundingRectangle
+                $b = BlueRatio $r
+            } catch {
+                Write-Host ("[跳过] Q{0} 选项{1} 采样失败：{2}" -f $q.No, $lt, $_.Exception.Message)
+                break
+            }
             $isOn = ($b -gt 0.5)
             if ($isOn -eq $need) { break }
             [W32]::Click([int]$r.X + 54, [int]($r.Y + $r.Height / 2))
@@ -260,6 +276,7 @@ switch ($Mode) {
     }
     'solve' {
         foreach ($q in $targets) {
+          try {
             $cur = Get-Selected $q
             if ($cur -and -not $Only) { "Q$($q.No) 已有作答 [$cur]，跳过"; continue }
             $stem = Txt (Stem-Of $q.No)
@@ -271,6 +288,9 @@ switch ($Mode) {
             $got = Get-Selected $q
             $ok = if ($got -eq (($ans.Letters.ToCharArray() | Sort-Object) -join '')) { 'OK' } else { 'MISMATCH' }
             "Q{0,2} {1} 答案={2} 落定=[{3}] {4} clicks={5}" -f $q.No, $q.Type, $ans.Letters, $got, $ok, $clicks
+          } catch {
+            "[失败] Q$($q.No)：$($_.Exception.Message)"
+          }
         }
     }
 }

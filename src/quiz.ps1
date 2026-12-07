@@ -38,6 +38,9 @@ try { $OutputEncoding = [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catc
 
 # ==================== 平台适配层 ====================
 # 只改这里就能适配别的作业平台；其余代码与平台无关。
+Import-Module (Join-Path $PSScriptRoot 'engine\Paper.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'engine\Answer.psm1') -Force
+
 $ADAPTER = @{
     GroupNamePattern        = '^题目\s*(\d+)\s*\.'                       # 题目分组元素的命名规则
     QuestionTypesPattern    = '单选题|多选题|判断题|填空题|简答题'          # 题干里题型标记
@@ -232,30 +235,9 @@ function Get-PageText($docEl) {
 }
 
 function Parse-Paper([string]$raw) {
-    $lines = $raw -split "`r?`n"
-    $list = New-Object System.Collections.ArrayList
-    $cur = $null
-    $pending = $null
-    foreach ($rawLine in $lines) {
-        $ln = $rawLine.Trim()
-        if ($ln -eq '') { continue }
-        $head = [regex]::Match($ln, ('^\s*(\d{1,2})\s*[\.、]\s*[\(（]\s*(' + $ADAPTER.QuestionTypesPattern + ')\s*[\)）]\s*(.*)$'))
-        if ($head.Success) {
-            $cur = [pscustomobject]@{
-                No = [int]$head.Groups[1].Value; Type = $head.Groups[2].Value
-                Stem = $head.Groups[3].Value.Trim(); A = ''; B = ''; C = ''; D = ''
-            }
-            [void]$list.Add($cur); $pending = $null; continue
-        }
-        if (-not $cur) { continue }
-        if ($ln -match '^\s*[一二三四五六七八九十]+\s*[\.、]') { $cur = $null; continue }
-        if ($ln -match '^[A-D]$') { $pending = $ln; continue }
-        $opt = [regex]::Match($ln, '^([A-D])\s*[\.、]?\s*(.+)$')
-        if ($opt.Success) { $cur.($opt.Groups[1].Value) = $opt.Groups[2].Value.Trim(); $pending = $null; continue }
-        if ($pending) { $cur.$pending = $ln; $pending = $null; continue }
-        if (-not $cur.Stem) { $cur.Stem = $ln }
-    }
-    return $list.ToArray()
+    # 已迁到 engine/Paper.psm1（单一实现，支持「(单选题, 2 分)」等格式）
+    # 保留同名薄壳只为不让既有调用点改名：Paper\ 前缀走模块限定，避免自我递归
+    return @(Paper\Parse-Paper -Raw $raw)
 }
 
 # ---------------- 侧边栏 ----------------
@@ -380,17 +362,15 @@ function Select-Options($docEl, [int]$no, [string[]]$letters) {
 }
 
 function Build-QuestionText($item) {
-    $parts = @("$($item.No). ($($item.Type)) $($item.Stem)")
-    foreach ($k in 'A', 'B', 'C', 'D') { if ($item.$k) { $parts += "$k $($item.$k)" } }
-    return ($parts -join "`n")
+    return (Answer\Build-QuestionText -Question $item)
 }
 
 # ---------------- 主流程 ----------------
 
-$hwnd = Get-BrowserWindow
-$root = $AE::FromHandle($hwnd)
+$winHandle = Get-BrowserWindow
+$root = $AE::FromHandle($winHandle)
 Select-TargetTab $root $TabMatch | Out-Null
-$doc = Get-Doc $hwnd
+$doc = Get-Doc $winHandle
 
 function Get-PaperSafe {
     $d = Get-Doc (Get-BrowserWindow)
@@ -424,7 +404,7 @@ function Get-PaperCached {
 }
 
 function Get-StemOnly($item) {
-    return "$($item.No). ($($item.Type)) $($item.Stem)"
+    return (Answer\Build-StemOnly -Question $item)
 }
 
 function Read-PaperCacheFile {
@@ -436,24 +416,8 @@ function Read-PaperCacheFile {
 }
 
 function Resolve-Answer($s1, $s2, [string]$policy) {
-    $i1 = ($s1 -join '')
-    $i2 = ($s2 -join '')
-    # 二次取样为空 = 没有第二意见，不算冲突
-    if ($i2 -eq '') {
-        return [pscustomobject]@{ Letters = $s1; Confidence = 'single'; Note = '' }
-    }
-    if ($i1 -ne '' -and $i1 -eq $i2) {
-        return [pscustomobject]@{ Letters = $s1; Confidence = 'high'; Note = '' }
-    }
-    switch ($policy) {
-        'searched' { return [pscustomobject]@{ Letters = $s1; Confidence = 'split'; Note = 'conflict-searched' } }
-        'safest' {
-            $inter = @($s1 | Where-Object { $s2 -contains $_ })
-            if ($inter.Count -eq 0) { $inter = $s1 }
-            return [pscustomobject]@{ Letters = $inter; Confidence = 'split'; Note = 'conflict-flagged' }
-        }
-        'ai' { return [pscustomobject]@{ Letters = $s1; Confidence = 'split'; Note = 'needs-agent' } }
-    }
+    # 已迁到 engine/Answer.psm1（三策略 + 律：safest ⊆ 第一取样；空样本不算冲突）
+    return (Answer\Resolve-Answer -First $s1 -Second $s2 -Policy $policy)
 }
 
 switch ($Cmd) {
@@ -466,7 +430,7 @@ switch ($Cmd) {
         if (-not $ext) { throw "工具栏里找不到问答助手按钮，请手动点一下扩展图标" }
         $r = $ext.Current.BoundingRectangle
         if ([double]::IsInfinity($r.Width) -or [double]::IsNaN($r.Width)) { throw "扩展按钮位置无效" }
-        [Kb]::Activate($hwnd)
+        [Kb]::Activate($winHandle)
         Start-Sleep -Milliseconds 250
         [Kb]::ClickAt([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
         Start-Sleep -Milliseconds 1200
