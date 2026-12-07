@@ -1,0 +1,25 @@
+# 运行时产物
+runs/
+*.log
+*.jsonl
+*.tmp
+
+# 二进制（第三方工具自行下载，不入库）
+*.exe
+*.zip
+EdgeGlow/
+
+# 依赖
+node_modules/
+.pnpm-store/
+
+# 编辑器
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# 本地配置
+local.config.ps1
+*.local.json

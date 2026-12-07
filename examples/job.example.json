@@ -1,0 +1,18 @@
+{
+  "url": "https://example.com/work/dowork?workId=000000",
+  "tabMatch": "",
+  "mode": "auto",
+  "questions": [],
+  "types": ["判断题", "多选题"],
+  "review": {
+    "enabled": true,
+    "onUncertain": "safest"
+  },
+  "retry": 1,
+  "guard": {
+    "glow": true,
+    "hotkey": "Ctrl+Alt+X"
+  },
+  "ledger": true,
+  "timeoutSec": 45
+}
