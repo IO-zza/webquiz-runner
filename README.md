@@ -91,6 +91,21 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 
 ---
 
+## 考试页（整卷预览）同样支持
+
+作业页靠「题目 N.」文本分组；**考试页**没有题目文本块，选项是原生 `RadioButton`/`CheckBox`，且 UIA 的选中模式在那类页面上是空操作。`unified.ps1` 负责这一支：自动识别页面类型，考试页走「真实鼠标点击 + 标记像素采样复核」，作业页转交 `quiz.ps1`。
+
+```powershell
+.\unified.ps1 -Mode report -TabMatch '整卷预览'   # 题数、题型、当前已选
+.\unified.ps1 -Mode solve  -TabMatch '整卷预览'   # 取值 → 点击 → 复核
+.\unified.ps1 -Mode solve  -Only 3,5,7           # 只重做指定题
+.\unified.ps1 -Mode verify -TabMatch '整卷预览'   # 只校验
+```
+
+实测：20 题整卷（单选 7 / 多选 7 / 判断 6）40 秒内落定，抽样复核全部一致。三处几何与坑（标记中心 `rect.X+54`、采样窗口 `rect.X+38` 起 36×30、`Ctrl+A` 高亮必须 `{RIGHT}` 清掉）见 [docs/exam-page.md](docs/exam-page.md)。
+
+---
+
 ## 图形面板
 
 ```powershell
@@ -143,6 +158,18 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 
 屏幕边缘流光 + 「停止」按钮 + 全局热键 + 进度显示。流光依赖外部工具，没有也能用（只剩按钮）。
 
+### `unified.ps1`（统一驱动）
+
+| 参数 | 说明 |
+|---|---|
+| `-Mode report\|solve\|verify` | 报告 / 落答案 / 只校验 |
+| `-Page auto\|exam\|work` | 页面类型，默认自动识别 |
+| `-TabMatch '整卷预览'` | 按标签页标题关键字切换并锁定 |
+| `-Only 3,5,7` | 只处理指定题号 |
+| `-DryRun` | 只取答案不点击 |
+
+考试页的题号顺序固定为「单选组 → 复选组 → 判断组」；判断题用「组内 2 个选项且首个文案含『对』」识别。
+
 ---
 
 ## 工作原理
@@ -151,6 +178,7 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 2. **查询**：把题干（含选项）写进侧边栏输入框并回车，轮询文档文本直到出现「答案」标记且文本稳定。
 3. **复核**：同一题再问一次（仅题干），两次一致 = 高置信；不一致 = 冲突，按策略处理。
 4. **落答案**：单选走 `SelectionItemPattern.Select()`，多选走 `TogglePattern.Toggle()`；落完立刻回读校验。
+   > 考试页例外：这两种模式是空操作，`unified.ps1` 改用 Win32 鼠标点击，并用选项标记的像素采样（实心≈0.9 / 空心≈0.05）判断是否选中。
 5. **台账**：每题一行 JSONL，末尾生成 Markdown 汇总。
 
 ---
@@ -183,8 +211,12 @@ $ADAPTER = @{
 | 答案为空 | 扩展开着但没响应；重跑一次或调大 `-TimeoutSec` |
 | 中文乱码 / 语法错误 | `.ps1` 必须是 **UTF-8 with BOM** |
 | 面板打不开 | 端口被占用会自动顺延，看控制台输出的实际地址 |
+| 考试页点了没反应 | 标记在 `rect.X+54`，点 `rect.X+8` 会落进左侧空白 |
+| 考试页全卷显示「已选」 | `Ctrl+A` 的蓝色高亮没清，复制后补 `{RIGHT}` |
+| 考试页选项读不出状态 | `IsSelected` 恒为 False，只能靠像素采样；见 [docs/exam-page.md](docs/exam-page.md) |
 
 更多见 [docs/troubleshooting.md](docs/troubleshooting.md)。
+考试页专项说明见 [docs/exam-page.md](docs/exam-page.md)；实际作答记录与答案要点在 [records/](records/)。
 
 > ⚠️ **重开或刷新作业页会清空未提交的作答**。批量跑之前不要关标签页。
 
