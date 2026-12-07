@@ -12,7 +12,8 @@ param(
     [string]$Xhs = (Join-Path $PSScriptRoot 'quiz.ps1'),
     [string]$Runner = (Join-Path $PSScriptRoot 'batch.ps1'),
     [string]$Html = (Join-Path $PSScriptRoot 'panel.html'),
-    [switch]$NoBrowser
+    [switch]$NoBrowser,
+    [switch]$NoToken
 )
 
 $ErrorActionPreference = 'Continue'
@@ -22,6 +23,8 @@ $token = [guid]::NewGuid().ToString('N').Substring(0, 12)
 $script:sessionDir = $null
 $script:runnerProc = $null
 $script:flag = Join-Path $env:TEMP 'xhs_stop.flag'
+$script:hits = 0
+$script:lastOrigin = ''
 
 function Get-FreePort([int]$start, [int]$tries = 20) {
     for ($p = $start; $p -lt $start + $tries; $p++) {
@@ -85,13 +88,16 @@ function Read-Request($client) {
         RawPath = $parts[1]
         Path    = ($parts[1] -split '\?')[0]
         Query   = $(if ($parts[1].Contains('?')) { $parts[1].Substring($parts[1].IndexOf('?') + 1) } else { '' })
+        Origin  = $(if ($headers.ContainsKey('origin')) { $headers['origin'] } else { '' })
         Body    = $body
     }
 }
 function Write-Response($client, [int]$code, [string]$ctype, [byte[]]$bytes) {
     $stream = $client.GetStream()
     $reason = switch ($code) { 200 { 'OK' } 400 { 'Bad Request' } 403 { 'Forbidden' } 404 { 'Not Found' } default { 'OK' } }
-    $head = "HTTP/1.1 $code $reason`r`nContent-Type: $ctype`r`nContent-Length: $($bytes.Length)`r`nCache-Control: no-store`r`nConnection: close`r`n`r`n"
+    # 允许 DSH 客户端（不同端口）跨源调用
+    $cors = "Access-Control-Allow-Origin: *`r`nAccess-Control-Allow-Headers: Content-Type`r`nAccess-Control-Allow-Methods: GET, POST, OPTIONS`r`n"
+    $head = "HTTP/1.1 $code $reason`r`nContent-Type: $ctype`r`nContent-Length: $($bytes.Length)`r`nCache-Control: no-store`r`n$cors`r`nConnection: close`r`n`r`n"
     $headBytes = [Text.Encoding]::UTF8.GetBytes($head)
     $stream.Write($headBytes, 0, $headBytes.Length)
     if ($bytes.Length -gt 0) { $stream.Write($bytes, 0, $bytes.Length) }
@@ -148,7 +154,11 @@ try {
                     if ($p.Count -eq 2) { $q[$p[0]] = [uri]::UnescapeDataString($p[1]) }
                 }
             }
-            $ok = ($q['t'] -eq $token)
+            $script:hits++
+            $script:lastOrigin = $req.Origin
+            $ok = if ($NoToken) { $true } else { $q['t'] -eq $token }
+
+            if ($req.Method -eq 'OPTIONS') { Write-Response $client 204 'text/plain' ([byte[]]@()); $client.Close(); continue }
 
             switch ($req.Path) {
                 '/' {
@@ -163,7 +173,7 @@ try {
                         if (Test-Path $sf) { try { $st = Get-Content $sf -Raw -Encoding utf8 | ConvertFrom-Json } catch { } }
                     }
                     if (-not $st) { $st = [pscustomobject]@{ phase = 'idle'; total = 0; done = 0; current = 0; elapsed = 0; state = 'idle' } }
-                    Send-Json $client @{ status = $st; rows = @(Get-Rows); pending = @(Get-Pending) }
+                    Send-Json $client @{ status = $st; rows = @(Get-Rows); pending = @(Get-Pending); hits = $script:hits; lastOrigin = $script:lastOrigin }
                 }
                 '/api/start' {
                     if (-not $ok) { Send-Json $client @{ error = 'token' } 403; break }
