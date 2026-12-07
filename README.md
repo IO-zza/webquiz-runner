@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/cover.png" alt="webquiz-runner —— 取题 / 查询 / 复核 / 落答案 / 台账" width="760">
+</p>
+
 # webquiz-runner
 
 把「在线作业页」变成可脚本操作、可批量、可审计的答题流水线：**取题 → 逐题查询 → 复核 → 落答案 → 台账**。
