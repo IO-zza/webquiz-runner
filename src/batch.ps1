@@ -140,7 +140,11 @@ try {
 
             $raw = if (Test-Path $outFile) { Get-Content $outFile -Raw -Encoding utf8 } else { '' }
             try {
-                $result = $raw | ConvertFrom-Json
+                $clean = $raw
+                $a = $raw.IndexOf('{')
+                $b = $raw.LastIndexOf('}')
+                if ($a -ge 0 -and $b -gt $a) { $clean = $raw.Substring($a, $b - $a + 1) }
+                $result = $clean | ConvertFrom-Json
             } catch {
                 $lastErr = '解析输出失败：' + ($raw -replace "`r?`n", ' ' ).Substring(0, [Math]::Min(160, $raw.Length))
                 $result = $null

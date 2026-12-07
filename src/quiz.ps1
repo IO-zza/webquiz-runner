@@ -150,10 +150,10 @@ function Select-TargetTab($winRoot, [string]$match) {
             try {
                 $d = Get-Doc (Get-BrowserWindow)
                 $n = @(Get-Groups $d).Count
-                if ($n -ge 3) { Write-Host "[tab] 自动识别到作业页：$($t.Current.Name)（$n 个题目）"; return $true }
+                if ($n -ge 3) { [Console]::Error.WriteLine("[tab] 自动识别到作业页：$($t.Current.Name)（$n 个题目）"); return $true }
             } catch { }
         }
-        Write-Host "[tab] 没找到含题目分组的标签页，沿用当前页"
+        [Console]::Error.WriteLine("[tab] 没找到含题目分组的标签页，沿用当前页")
         return $false
     }
 
@@ -164,7 +164,7 @@ function Select-TargetTab($winRoot, [string]$match) {
                 if (-not $sp.Current.IsSelected) {
                     $sp.Select()
                     Start-Sleep -Milliseconds 400
-                    Write-Host "[tab] 已切回标签页：$($t.Current.Name)"
+                    [Console]::Error.WriteLine("[tab] 已切回标签页：$($t.Current.Name)")
                 }
             }
             return $true

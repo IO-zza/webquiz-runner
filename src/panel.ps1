@@ -152,8 +152,8 @@ try {
 
             switch ($req.Path) {
                 '/' {
-                    $html = [IO.File]::ReadAllText($Html, [Text.Encoding]::UTF8)
-                    Write-Response $client 200 'text/html; charset=utf-8' ([Text.Encoding]::UTF8.GetBytes($html))
+                    $pageBytes = [IO.File]::ReadAllBytes($Html)
+                    Write-Response $client 200 'text/html; charset=utf-8' $pageBytes
                 }
                 '/api/status' {
                     if (-not $ok) { Send-Json $client @{ error = 'token' } 403; break }
