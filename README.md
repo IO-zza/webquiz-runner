@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/cover.png" alt="webquiz-runner —— 取题 / 查询 / 复核 / 落答案 / 台账" width="760">
+  <img src="assets/cover.jpg" alt="webquiz-runner —— 取题 / 查询 / 复核 / 落答案 / 台账" width="760">
 </p>
 
 # webquiz-runner
